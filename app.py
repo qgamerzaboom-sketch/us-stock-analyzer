@@ -247,26 +247,38 @@ def render_export_buttons(
     sheet_name: str,
     key_prefix: str,
 ) -> None:
-    """Render side-by-side Download CSV and Download Excel (.xlsx) buttons."""
+    """Render side-by-side Download CSV and Download Excel (.xlsx) buttons with safe CSV fallback."""
     if df is None or df.empty:
         return
+    csv_data = to_csv_bytes(df)
     ec1, ec2, _ = st.columns([1.2, 1.3, 2.5])
     ec1.download_button(
         label="📥 ดาวน์โหลด CSV",
-        data=to_csv_bytes(df),
+        data=csv_data,
         file_name=f"{filename_base}.csv",
         mime="text/csv",
         width="stretch",
         key=f"{key_prefix}_csv",
     )
-    ec2.download_button(
-        label="📊 ดาวน์โหลด Excel (.xlsx)",
-        data=to_excel_bytes(df, sheet_name=sheet_name),
-        file_name=f"{filename_base}.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        width="stretch",
-        key=f"{key_prefix}_xlsx",
-    )
+    try:
+        excel_data = to_excel_bytes(df, sheet_name=sheet_name)
+        ec2.download_button(
+            label="📊 ดาวน์โหลด Excel (.xlsx)",
+            data=excel_data,
+            file_name=f"{filename_base}.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            width="stretch",
+            key=f"{key_prefix}_xlsx",
+        )
+    except Exception:
+        ec2.download_button(
+            label="📥 ดาวน์โหลด CSV (สำรอง)",
+            data=csv_data,
+            file_name=f"{filename_base}_fallback.csv",
+            mime="text/csv",
+            width="stretch",
+            key=f"{key_prefix}_xlsx_fallback",
+        )
 
 
 # --- Session State ---
@@ -994,22 +1006,34 @@ with tab_portfolio:
         with export_col:
             st.write("")
             st.markdown("**ส่งออกข้อมูลพอร์ต**")
+            port_csv_data = to_csv_bytes(summary_df)
             st.download_button(
                 label="📥 ดาวน์โหลด CSV",
-                data=to_csv_bytes(summary_df),
+                data=port_csv_data,
                 file_name="portfolio_summary.csv",
                 mime="text/csv",
                 width="stretch",
                 key="dl_port_csv",
             )
-            st.download_button(
-                label="📊 ดาวน์โหลด Excel (.xlsx)",
-                data=to_excel_bytes(summary_df, sheet_name="Portfolio"),
-                file_name="portfolio_summary.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                width="stretch",
-                key="dl_port_xlsx",
-            )
+            try:
+                port_xlsx_data = to_excel_bytes(summary_df, sheet_name="Portfolio")
+                st.download_button(
+                    label="📊 ดาวน์โหลด Excel (.xlsx)",
+                    data=port_xlsx_data,
+                    file_name="portfolio_summary.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    width="stretch",
+                    key="dl_port_xlsx",
+                )
+            except Exception:
+                st.download_button(
+                    label="📥 ดาวน์โหลด CSV (สำรอง)",
+                    data=port_csv_data,
+                    file_name="portfolio_summary_fallback.csv",
+                    mime="text/csv",
+                    width="stretch",
+                    key="dl_port_xlsx_fallback",
+                )
             st.caption("คลิกดูกราฟหุ้นในพอร์ต:")
             for sym in summary_df["Ticker"].tolist():
                 if st.button(f"📈 วิเคราะห์ {sym}", width="stretch", key=f"port_jump_{sym}"):

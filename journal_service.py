@@ -118,12 +118,26 @@ def to_csv_bytes(df: pd.DataFrame) -> bytes:
     return df.to_csv(index=False).encode("utf-8-sig")
 
 
+def _safe_str(val: object) -> str:
+    """Safely convert any cell value (including NaN / pd.NA / None) into a plain Python str."""
+    try:
+        if val is None or pd.isna(val):
+            return ""
+    except (TypeError, ValueError):
+        pass
+    return str(val or "")
+
+
 def to_excel_bytes(df: pd.DataFrame, sheet_name: str = "Data") -> bytes:
     """Export DataFrame to a cleanly formatted .xlsx file in memory using openpyxl."""
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
 
-    safe_sheet = str(sheet_name)[:31] or "Data"
+    raw_sheet = _safe_str(sheet_name)
+    for bad_ch in (":", "\\", "/", "?", "*", "[", "]"):
+        raw_sheet = raw_sheet.replace(bad_ch, "_")
+    safe_sheet = raw_sheet[:31].strip() or "Data"
+
     export_df = df.copy()
 
     # Strip timezone info from any datetime columns (Excel does not support tz-aware timestamps)
@@ -144,12 +158,13 @@ def to_excel_bytes(df: pd.DataFrame, sheet_name: str = "Data") -> bytes:
             cell.font = header_font
             cell.alignment = Alignment(horizontal="center", vertical="center")
 
-        # Auto-fit column widths cleanly
+        # Auto-fit column widths cleanly (always convert every value to safe str)
         for col_idx, col_name in enumerate(export_df.columns, start=1):
-            max_len = len(str(col_name))
-            for val in export_df[col_name].astype(str).head(200):
-                if len(val) > max_len:
-                    max_len = len(val)
+            max_len = len(_safe_str(col_name))
+            for val in export_df[col_name].head(200):
+                val_str = _safe_str(val)
+                if len(val_str) > max_len:
+                    max_len = len(val_str)
             ws.column_dimensions[get_column_letter(col_idx)].width = min(max(max_len + 4, 12), 45)
 
         ws.freeze_panes = "A2"
